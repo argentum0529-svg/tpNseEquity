@@ -1,0 +1,9 @@
+host: 127.0.0.1
+ip: 127.0.0.1
+port: 7001
+frequency: dynamic
+instruments: [RELIANCE]
+exchange: NSE
+start: "20050101"
+data_stream_frequency: 0
+recorder: false

@@ -1,0 +1,10 @@
+.env
+.venv/
+logs/
+records/
+run/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+deploy/.cache/
+runs/
