@@ -1,0 +1,11 @@
+tape:
+  protocol: ws
+  host: 127.0.0.1
+  port: 7001
+  mode: historical
+  dry_run: true
+instruments:
+- RELIANCE
+exchange: NSE
+start: '2024-01-01T00:00:00Z'
+end: '2024-01-06T00:00:00Z'

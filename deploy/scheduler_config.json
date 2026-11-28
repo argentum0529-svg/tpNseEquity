@@ -1,0 +1,14 @@
+[
+  {
+    "name": "tpNseEquity-bounce",
+    "script": "deploy/scripts/bounce.sh",
+    "cron": "30 3 * * 1-5",
+    "user": "prod"
+  },
+  {
+    "name": "tpNseEquity-kill",
+    "script": "deploy/scripts/kill.sh",
+    "cron": "15 10 * * 1-5",
+    "user": "prod"
+  }
+]

@@ -1,0 +1,6 @@
+httpx
+kiteconnect
+pyarrow
+pyyaml
+types-PyYAML
+websockets
