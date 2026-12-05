@@ -1,0 +1,10 @@
+language: python
+external_dependency: null
+need_access_token: true
+env:
+  fixed:
+    - BROKER_NAME
+  optional: null
+  required:
+    - BROKER_API_KEY
+    - BROKER_API_SECRET

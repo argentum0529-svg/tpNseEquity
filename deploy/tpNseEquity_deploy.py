@@ -5,7 +5,8 @@ Usage: tpNseEquity_deploy.py <hostname> <user> <basepath>
 The module is copied to <basepath>/tpNseEquity. The virtual environment is <basepath>/.venv, next to
 the module directory. It is created when missing, and requirements.txt is installed into it when the
 venv is new, when requirements.txt changed since the last install, or when a listed package is
-missing. The process itself is started by the cron jobs in scheduler_config.json, not here.
+missing. BROKER_API_KEY and BROKER_API_SECRET are prompted and written to .env. The process itself
+is started by the cron jobs in scheduler_config.json, not here.
 """
 
 from __future__ import annotations
@@ -19,7 +20,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 _NAME = "tpNseEquity"
+_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 _MAC = frozenset({"mac", "mac.lan"})
 _GREEN = "\033[32m"
 _YELLOW = "\033[33m"
@@ -182,6 +186,155 @@ fi
         warn(f"{base}/{_NAME}/.env was created from .env.example; fill in the broker keys")
 
 
+def ensure_env(host: str, user: str, base: str, source: Path) -> dict[str, str]:
+    """Read the destination .env, prompt, and return the answers. Does not write."""
+    fixed, optional, required = _schema(source)
+    example_path = source / ".env.example"
+    if not example_path.is_file():
+        raise _Failed("missing .env.example")
+    example = _parse_env(example_path.read_text(encoding="utf-8"))
+    existing = _destination_env(host, user, f"{base}/{_NAME}/.env")
+    values: dict[str, str] = {}
+    for key in fixed:
+        value = existing.get(key) or example.get(key, "")
+        if not value:
+            raise _Failed(f"{key} has no value")
+        values[key] = value
+    for key in optional:
+        current = existing.get(key) or example.get(key, "")
+        if not current:
+            raise _Failed(f"{key} is missing from .env.example")
+        values[key] = _ask(key, current)
+    for key in required:
+        values[key] = _ask(key, existing.get(key))
+    return values
+
+
+def write_env(host: str, user: str, base: str, values: dict[str, str]) -> None:
+    """Replace <base>/tpNseEquity/.env with the prompted values, mode 600."""
+    text = "".join(f"{key}={value}\n" for key, value in values.items())
+    path = f"{base}/{_NAME}/.env"
+    if _is_remote(host, user):
+        command = (
+            "python3 -c "
+            + shlex.quote(
+                "import pathlib, sys\n"
+                "path = pathlib.Path(sys.argv[1])\n"
+                "path.parent.mkdir(parents=True, exist_ok=True)\n"
+                "path.write_text(sys.stdin.read())\n"
+                "path.chmod(0o600)\n"
+            )
+            + " "
+            + shlex.quote(path)
+        )
+        result = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"{user}@{host}", command],
+            input=text,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        _checked(result, "could not write .env")
+        return
+    file = Path(path)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+    file.chmod(0o600)
+
+
+def _schema(source: Path) -> tuple[list[str], list[str], list[str]]:
+    tag = _latest_tag(source)
+    path = source / "releases" / tag / "config.yaml"
+    if not path.is_file():
+        raise _Failed(f"missing releases/{tag}/config.yaml")
+    loaded: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict) or "env" not in loaded:
+        raise _Failed(f"releases/{tag}/config.yaml must set env")
+    env = loaded["env"]
+    if not isinstance(env, dict):
+        raise _Failed(f"releases/{tag}/config.yaml env must be a mapping")
+    return (
+        _names(env.get("fixed"), allow_null=True),
+        _names(env.get("optional"), allow_null=True),
+        _names(env.get("required"), allow_null=False),
+    )
+
+
+def _names(value: object, allow_null: bool) -> list[str]:
+    if value is None and allow_null:
+        return []
+    if not isinstance(value, list):
+        raise _Failed("env names must be a list of strings")
+    names: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise _Failed("env names must be a list of strings")
+        names.append(item.strip())
+    return names
+
+
+def _latest_tag(source: Path) -> str:
+    result = subprocess.run(
+        ["git", "tag", "--list", "v*"],
+        cwd=source,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _checked(result, f"git tag failed in {source.name}")
+    found: list[tuple[tuple[int, int, int], str]] = []
+    for line in result.stdout.splitlines():
+        tag = line.strip()
+        match = _TAG.fullmatch(tag)
+        if match is None:
+            continue
+        key = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        found.append((key, tag))
+    found.sort()
+    if not found:
+        raise _Failed(f"no release tag in {source.name}")
+    return found[-1][1]
+
+
+def _parse_env(text: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key and value.strip():
+            values[key] = value.strip()
+    return values
+
+
+def _destination_env(host: str, user: str, path: str) -> dict[str, str]:
+    if _is_remote(host, user):
+        result = _shell(f"cat {_path(path)}", host, user)
+        if result.returncode == 0:
+            return _parse_env(result.stdout)
+        detail = (result.stderr or "").strip()
+        if "No such file" in detail:
+            return {}
+        _checked(result, f"could not read {path}")
+        return {}
+    file = Path(path)
+    if not file.is_file():
+        return {}
+    return _parse_env(file.read_text(encoding="utf-8"))
+
+
+def _ask(key: str, current: str | None) -> str:
+    if current:
+        entered = input(f"{key} [{current}]: ").strip()
+        return entered or current
+    while True:
+        entered = input(f"{key}: ").strip()
+        if entered:
+            return entered
+
+
 def ensure_venv(host: str, user: str, base: str, source: Path) -> None:
     requirements = source / "requirements.txt"
     if not requirements.is_file():
@@ -203,11 +356,16 @@ def main(argv: list[str]) -> int:
         if _is_remote(host, user):
             _checked(_shell("true", host, user), f"cannot reach {user}@{host}")
         ensure_directories(host, user, base)
+        values = ensure_env(host, user, base, source)
         sync_files(host, user, base, source)
         finish_files(host, user, base)
+        write_env(host, user, base, values)
         ensure_venv(host, user, base, source)
     except _Failed as failure:
         error(str(failure))
+        return 1
+    except KeyboardInterrupt:
+        error("aborted")
         return 1
     info(f"deployed to {user}@{host}:{base}/{_NAME}")
     return 0
