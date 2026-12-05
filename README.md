@@ -4,6 +4,10 @@ NSE equity tickerplant. A websocket server that runs one stream, chosen at start
 
 ## Releases
 
+### v1.1.0
+
+Deploy prompts for the broker keys and sets `need_access_token`. Full note: [releases/v1.1.0/Release_Notes.md](releases/v1.1.0/Release_Notes.md).
+
 ### v1.0.0
 
 First dev2deploy release. Full note: [releases/v1.0.0/Release_Notes.md](releases/v1.0.0/Release_Notes.md).
@@ -45,14 +49,17 @@ One producer task runs the stream and every subscriber receives the same frames.
 
 ## Deploy
 
-`d2d deploy process tpNseEquity <host> <user> <basepath>` runs `deploy/tpNseEquity_deploy.py`. It copies the module to `<basepath>/tpNseEquity`, creates `<basepath>/.venv` when it is missing, and installs `requirements.txt` into it when the venv is new, the file changed, or a package is missing. It seeds `.env` from `.env.example` once.
+`d2d deploy process tpNseEquity <host> <user> <path> [basepath]` runs `deploy/tpNseEquity_deploy.py`. It copies the module to `<basepath>/tpNseEquity`, creates `<basepath>/.venv` when it is missing, and installs `requirements.txt` into it when the venv is new, the file changed, or a package is missing.
+
+The script prompts for `BROKER_API_KEY` and `BROKER_API_SECRET`. A value in brackets is the one already in the destination `.env`; Enter keeps it. A blank required answer is refused. `BROKER_NAME` stays `zerodha` and is not prompted. The three lines are written to `<basepath>/tpNseEquity/.env` mode 600. `RUN_MODE`, `TICKS`, and `RECORD` stay in `deploy/scripts/run.env`.
+
+`need_access_token: true` makes dev2deploy register a root job on the broker host. Every 5 minutes that job copies the Zerodha access token to `/home/<user>/.access_token` of the user that runs the process.
 
 Cron (UTC, `deploy/scheduler_config.json`): `deploy/scripts/bounce.sh` at 03:30 Mon to Fri (09:00 IST) and `deploy/scripts/kill.sh` at 10:15 Mon to Fri (15:45 IST). The scripts keep a pid file and a lock per instance under `run/`.
-
-The access token is read from `~/.access_token` of the user that runs the job.
 
 ## Tests
 
 ```text
 python releases/v1.0.0/tests/start_test.py
+python releases/v1.1.0/tests/start_test.py
 ```
