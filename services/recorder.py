@@ -19,6 +19,7 @@ TICKS = "ticks"
 BAR_COLUMNS = ("instrument", "exchange", "time", "open", "high", "low", "close", "volume")
 TICK_COLUMNS = ("instrument", "exchange", "time", "price", "quantity", "volume", "average_price", "depth")
 FLUSH_ROWS = 5000
+CONFIG_SCHEMA_VERSION = 1
 _TICK_BATCH = FLUSH_ROWS
 _HASH_LENGTH = 8
 _PART = ".pq.part"
@@ -42,6 +43,27 @@ def config_hash(config: Mapping[str, Any]) -> str:
 
 def file_name(digest: str, day: date) -> str:
     return f"{NAME}_{digest}_{day.strftime(DATE_FORMAT)}.pq"
+
+
+def config_file_name(digest: str) -> str:
+    return f"{digest}.config.json"
+
+
+def config_document(config: Mapping[str, Any], digest: str, kind: str) -> dict[str, Any]:
+    """The standard description of one recording, read by the simulator."""
+    columns = TICK_COLUMNS if kind == TICKS else BAR_COLUMNS
+    return {
+        "schema_version": CONFIG_SCHEMA_VERSION,
+        "name": NAME,
+        "hash": digest,
+        "kind": kind,
+        "exchange": config["exchange"],
+        "frequency": config["frequency"],
+        "instruments": list(config["instruments"]),
+        "records_dir": ".",
+        "file_regex": f"^{NAME}_{digest}_(?P<date>\\d{{8}})\\.pq$",
+        "columns": [{"name": name, "type": "string"} for name in columns],
+    }
 
 
 def day_over(day: date, now: datetime) -> bool:
@@ -78,10 +100,22 @@ class Recorder:
         if self.hash in mapping:
             if mapping[self.hash] != self.config:
                 raise ValueError(f"hash {self.hash} is already registered for a different config")
+            self.write_config()
             return
         mapping[self.hash] = self.config
         temp = path.with_name(path.name + ".tmp")
         temp.write_text(json.dumps(mapping, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(temp, path)
+        self.write_config()
+
+    def write_config(self) -> None:
+        """Write records/<hash>.config.json. An unchanged file is left alone."""
+        text = json.dumps(config_document(self.config, self.hash, self.kind), indent=2, sort_keys=True)
+        path = self.dir / config_file_name(self.hash)
+        if path.is_file() and path.read_text(encoding="utf-8") == text:
+            return
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(text, encoding="utf-8")
         os.replace(temp, path)
 
     def final_path(self, day: date) -> Path:
@@ -236,6 +270,7 @@ def _cell(value: object) -> str:
 __all__ = [
     "BARS",
     "BAR_COLUMNS",
+    "CONFIG_SCHEMA_VERSION",
     "FLUSH_ROWS",
     "NAME",
     "TICKS",
@@ -243,6 +278,8 @@ __all__ = [
     "Archive",
     "Recorder",
     "canonical",
+    "config_document",
+    "config_file_name",
     "config_hash",
     "date_text",
     "day_over",
