@@ -4,6 +4,10 @@ NSE equity tickerplant. A websocket server that runs one stream, chosen at start
 
 ## Releases
 
+### v1.2.0
+
+Each recording writes a standard config file, `records/<hash>.config.json`, that the simulator reads. Full note: [releases/v1.2.0/Release_Notes.md](releases/v1.2.0/Release_Notes.md).
+
 ### v1.1.0
 
 Deploy prompts for the broker keys and sets `need_access_token`. Full note: [releases/v1.1.0/Release_Notes.md](releases/v1.1.0/Release_Notes.md).
@@ -40,7 +44,7 @@ One producer task runs the stream and every subscriber receives the same frames.
 
 ## Recording
 
-`records/tpNseEquity_<hash>_YYYYMMDD.pq`, one file per date. `<hash>` is 8 characters from a SHA-256 of `exchange`, `frequency`, the sorted `instruments`, and the data kind (bars or ticks). `records/hashes.json` maps each hash to its config.
+`records/tpNseEquity_<hash>_YYYYMMDD.pq`, one file per date. `<hash>` is 8 characters from a SHA-256 of `exchange`, `frequency`, the sorted `instruments`, and the data kind (bars or ticks). `records/hashes.json` maps each hash to its config. `records/<hash>.config.json` describes one recording on its own: `schema_version`, `name`, `hash`, `kind`, `exchange`, `frequency`, `instruments`, `records_dir`, `file_regex` (with a `date` group) and `columns`. The simulator reads this file to follow a recording across its day files. For recordings made before v1.2.0, `python tools/export_config.py records` writes the missing files.
 
 - A date whose file exists for the hash is not recorded again, and a finished file is never changed.
 - Recording keeps the raw bar, not the shuffled rows.
