@@ -72,7 +72,7 @@ class Subscriber:
 
 
 class Plant:
-    """One producer runs the single stream chosen by RUN_MODE and every subscriber receives it."""
+    """One producer runs the single stream chosen by run_mode and every subscriber receives it."""
 
     def __init__(
         self,

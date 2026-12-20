@@ -1,3 +1,4 @@
+name: default
 host: 127.0.0.1
 ip: 127.0.0.1
 port: 7001
@@ -6,4 +7,9 @@ instruments: [RELIANCE]
 exchange: NSE
 start: "20050101"
 data_stream_frequency: 0
-recorder: false
+run_mode: LIVE
+ticks: ""
+ticks_seed: null
+record: true
+logs_dir: logs
+records_dir: records

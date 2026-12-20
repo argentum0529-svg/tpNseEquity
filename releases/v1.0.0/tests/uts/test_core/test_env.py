@@ -21,10 +21,9 @@ class TestEnv(unittest.TestCase):
     def test_real_environment_wins_over_dotenv(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             folder = Path(raw)
-            (folder / ".env").write_text("BROKER_NAME=zerodha\nRUN_MODE=LIVE\nRECORD=0\n", encoding="utf-8")
-            env = Env.load(folder, folder / "missing", environ={"RUN_MODE": "HISTORICAL", "OTHER": "x"})
-        self.assertEqual(env.values["RUN_MODE"], "HISTORICAL")
-        self.assertEqual(env.values["RECORD"], "0")
+            (folder / ".env").write_text("BROKER_NAME=zerodha\nBROKER_API_KEY=from-file\n", encoding="utf-8")
+            env = Env.load(folder, folder / "missing", environ={"BROKER_API_KEY": "from-env", "OTHER": "x"})
+        self.assertEqual(env.api_key, "from-env")
         self.assertNotIn("OTHER", env.values)
 
     def test_missing_token_stops_startup(self) -> None:
@@ -39,11 +38,12 @@ class TestEnv(unittest.TestCase):
 class TestSetupLogging(unittest.TestCase):
     def test_log_file_has_no_color_codes(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
-            log = setup_logging(Path(raw))
+            log_dir = Path(raw) / "instance-logs"
+            log = setup_logging(log_dir)
             log.info("listening on 127.0.0.1:7001")
             for handler in log.handlers:
                 handler.flush()
-            text = (Path(raw) / "logs" / "tpNseEquity.log").read_text(encoding="utf-8")
+            text = (log_dir / "tpNseEquity.log").read_text(encoding="utf-8")
             for handler in list(log.handlers):
                 log.removeHandler(handler)
                 handler.close()

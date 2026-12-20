@@ -6,28 +6,39 @@ MODULE="$(cd "$HERE/../.." && pwd)"
 PYTHON="${TP_PYTHON:-$MODULE/../.venv/bin/python}"
 GRACE="${TP_GRACE_SECONDS:-20}"
 
-load_env_file() {
-  local file="$1" line key value
-  [ -f "$file" ] || return 0
-  while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in ''|'#'*) continue ;; esac
-    key="${line%%=*}"
-    value="${line#*=}"
-    export "$key=$value"
-  done < "$file"
+yaml_value() {
+  local key="$1" file="$2"
+  awk -F: -v key="$key" '
+    $1 == key {
+      sub(/^[^:]*:[[:space:]]*/, "")
+      gsub(/^["'\'']|["'\'']$/, "")
+      print
+      exit
+    }
+  ' "$file"
 }
 
-port_of_default_yaml() {
-  awk -F: '/^port:/ {gsub(/[ "]/, "", $2); print $2; exit}' "$MODULE/default.yaml"
+resolve_dir() {
+  local value="$1"
+  case "$value" in
+    /*) printf '%s\n' "$value" ;;
+    *) printf '%s\n' "$MODULE/$value" ;;
+  esac
 }
 
-load_env_file "$HERE/run.env"
-PORT="${TP_PORT:-$(port_of_default_yaml)}"
+ACTIVE="$MODULE/start-configs/active"
+if [ -f "$ACTIVE" ]; then
+  CONFIG_NAME="$(tr -d '[:space:]' < "$ACTIVE")"
+else
+  CONFIG_NAME="default.yaml"
+fi
+CONFIG="$MODULE/start-configs/$CONFIG_NAME"
+PORT="$(yaml_value port "$CONFIG")"
 INSTANCE="${TP_INSTANCE:-tp-$PORT}"
-load_env_file "$HERE/run.$INSTANCE.env"
+LOGS_VALUE="$(yaml_value logs_dir "$CONFIG")"
+LOG_DIR="$(resolve_dir "${LOGS_VALUE:-logs}")"
 
 RUN_DIR="$MODULE/run"
-LOG_DIR="$MODULE/logs"
 PID_FILE="$RUN_DIR/$INSTANCE.pid"
 LOCK_DIR="$RUN_DIR/$INSTANCE.lock"
 mkdir -p "$RUN_DIR" "$LOG_DIR"

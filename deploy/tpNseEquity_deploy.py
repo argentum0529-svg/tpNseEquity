@@ -1,16 +1,19 @@
 """Install tpNseEquity on one host: files, a shared .venv, and its dependencies.
 
-Usage: tpNseEquity_deploy.py <hostname> <user> <basepath>
+Usage: tpNseEquity_deploy.py <hostname> <user> <basepath> [--config <file>]
 
 The module is copied to <basepath>/tpNseEquity. The virtual environment is <basepath>/.venv, next to
 the module directory. It is created when missing, and requirements.txt is installed into it when the
 venv is new, when requirements.txt changed since the last install, or when a listed package is
-missing. BROKER_API_KEY and BROKER_API_SECRET are prompted and written to .env. The process itself
-is started by the cron jobs in scheduler_config.json, not here.
+missing. BROKER_API_KEY and BROKER_API_SECRET are prompted and written to .env. start-configs/default.yaml
+is always installed. --config copies that instance file into start-configs/ and bounce starts it;
+without --config bounce starts default.yaml. The process itself is started by the cron jobs in
+scheduler_config.json, not here.
 """
 
 from __future__ import annotations
 
+import argparse
 import getpass
 import hashlib
 import re
@@ -41,7 +44,10 @@ _EXCLUDES = (
     "records",
     "logs",
     "run",
+    "start-configs",
 )
+_USAGE = "tpNseEquity_deploy.py <hostname> <user> <basepath> [--config <file>]"
+_CONFIG_NAME = re.compile(r"^[A-Za-z0-9._-]+\.ya?ml$")
 
 
 class _Failed(Exception):
@@ -174,8 +180,8 @@ def finish_files(host: str, user: str, base: str) -> None:
     module = f"{_path(base)}/{_NAME}"
     script = f"""set -e
 MODULE={module}
-chmod u+x "$MODULE"/deploy/scripts/*.sh
-mkdir -p "$MODULE/logs" "$MODULE/records" "$MODULE/run"
+chmod u+x "$MODULE/execute" "$MODULE"/deploy/scripts/*.sh
+mkdir -p "$MODULE/logs" "$MODULE/records" "$MODULE/run" "$MODULE/start-configs"
 if [ ! -f "$MODULE/.env" ] && [ -f "$MODULE/.env.example" ]; then
   cp "$MODULE/.env.example" "$MODULE/.env"
   chmod 600 "$MODULE/.env"
@@ -184,6 +190,58 @@ fi
 """
     if _checked(_shell(script, host, user), "cannot finish the install").strip() == "seeded":
         warn(f"{base}/{_NAME}/.env was created from .env.example; fill in the broker keys")
+
+
+def install_start_configs(host: str, user: str, base: str, source: Path, config: Path | None) -> str:
+    """Refresh default.yaml, copy --config when given, and record which file bounce starts."""
+    default = source / "start-configs" / "default.yaml"
+    if not default.is_file():
+        raise _Failed("missing start-configs/default.yaml")
+    dest_dir = f"{base}/{_NAME}/start-configs"
+    _write_remote(host, user, f"{dest_dir}/default.yaml", default.read_text(encoding="utf-8"))
+    active = "default.yaml"
+    if config is not None:
+        path = Path(config).expanduser().resolve()
+        if not path.is_file():
+            raise _Failed(f"missing config {config}")
+        name = path.name
+        if _CONFIG_NAME.fullmatch(name) is None:
+            raise _Failed("config file name must be a .yaml or .yml file")
+        text = path.read_text(encoding="utf-8")
+        loaded = yaml.safe_load(text)
+        if not isinstance(loaded, dict):
+            raise _Failed(f"config {path} must be a mapping")
+        _write_remote(host, user, f"{dest_dir}/{name}", text)
+        active = name
+    _write_remote(host, user, f"{dest_dir}/active", active + "\n")
+    return active
+
+
+def _write_remote(host: str, user: str, path: str, text: str) -> None:
+    if _is_remote(host, user):
+        command = (
+            "python3 -c "
+            + shlex.quote(
+                "import pathlib, sys\n"
+                "path = pathlib.Path(sys.argv[1])\n"
+                "path.parent.mkdir(parents=True, exist_ok=True)\n"
+                "path.write_text(sys.stdin.read())\n"
+            )
+            + " "
+            + shlex.quote(path)
+        )
+        result = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"{user}@{host}", command],
+            input=text,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        _checked(result, f"could not write {path}")
+        return
+    file = Path(path)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
 
 
 def ensure_env(host: str, user: str, base: str, source: Path) -> dict[str, str]:
@@ -345,13 +403,28 @@ def ensure_venv(host: str, user: str, base: str, source: Path) -> None:
     info("dependencies installed" if outcome and outcome[-1] == "installed" else "dependencies already in place")
 
 
+def _parse(argv: list[str]) -> argparse.Namespace | None:
+    parser = argparse.ArgumentParser(prog="tpNseEquity_deploy.py", add_help=False)
+    parser.add_argument("hostname")
+    parser.add_argument("user")
+    parser.add_argument("basepath")
+    parser.add_argument("--config")
+    try:
+        parsed = parser.parse_args(argv[1:])
+    except SystemExit:
+        return None
+    return parsed
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 4:
-        error("usage: tpNseEquity_deploy.py <hostname> <user> <basepath>")
+    parsed = _parse(argv)
+    if parsed is None:
+        error(f"usage: {_USAGE}")
         return 2
-    host, user, basepath = argv[1], argv[2], argv[3]
+    host, user, basepath = parsed.hostname, parsed.user, parsed.basepath
     source = Path(__file__).resolve().parents[1]
     base = _expand(basepath, _is_remote(host, user))
+    config = Path(parsed.config) if parsed.config else None
     try:
         if _is_remote(host, user):
             _checked(_shell("true", host, user), f"cannot reach {user}@{host}")
@@ -359,6 +432,7 @@ def main(argv: list[str]) -> int:
         values = ensure_env(host, user, base, source)
         sync_files(host, user, base, source)
         finish_files(host, user, base)
+        active = install_start_configs(host, user, base, source, config)
         write_env(host, user, base, values)
         ensure_venv(host, user, base, source)
     except _Failed as failure:
@@ -367,7 +441,7 @@ def main(argv: list[str]) -> int:
     except KeyboardInterrupt:
         error("aborted")
         return 1
-    info(f"deployed to {user}@{host}:{base}/{_NAME}")
+    info(f"deployed to {user}@{host}:{base}/{_NAME} (bounce config {active})")
     return 0
 
 

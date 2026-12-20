@@ -81,7 +81,8 @@ class Recorder:
     """
 
     def __init__(self, folder: Path | str, config: Mapping[str, Any], kind: str, now: Callable[[], datetime] = ist_now) -> None:
-        self.dir = Path(folder) / "records"
+        records_dir = config.get("records_dir")
+        self.dir = Path(str(records_dir)) if records_dir not in (None, "") else Path(folder) / "records"
         self.kind = kind
         self.config = canonical(config["exchange"], config["frequency"], config["instruments"], kind)
         self.hash = config_hash(self.config)
@@ -215,7 +216,8 @@ class Archive:
     """Finds and reads finalized date files for replay."""
 
     def __init__(self, folder: Path | str, config: Mapping[str, Any]) -> None:
-        self.dir = Path(folder) / "records"
+        records_dir = config.get("records_dir")
+        self.dir = Path(str(records_dir)) if records_dir not in (None, "") else Path(folder) / "records"
         self.hashes = [
             config_hash(canonical(config["exchange"], config["frequency"], config["instruments"], kind))
             for kind in (BARS, TICKS)

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Start this tickerplant with one instance config.
+# Usage: execute <config>
+set -euo pipefail
+MODULE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "$#" -ne 1 ]; then
+  echo "usage: $MODULE/execute <config>" >&2
+  exit 2
+fi
+CONFIG="$1"
+if [ ! -f "$CONFIG" ]; then
+  echo "missing config: $CONFIG" >&2
+  exit 1
+fi
+PYTHON="${TP_PYTHON:-$MODULE/../.venv/bin/python}"
+if [ ! -x "$PYTHON" ]; then
+  PYTHON="$(command -v python3)"
+fi
+cd "$MODULE"
+exec "$PYTHON" main.py "$CONFIG"
