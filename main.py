@@ -11,14 +11,15 @@ from services.broker import ZerodhaBroker
 
 def main() -> None:
     folder = Path(__file__).resolve().parent
-    setup_logging(folder)
+    if len(sys.argv) != 2:
+        raise SystemExit(f"usage: {folder / 'execute'} <config>")
     env = Env.load(folder)
     env.require()
-    page = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     try:
-        config = resolve(load(folder, page), env.values)
-    except ValueError as exc:
+        config = resolve(load(Path(sys.argv[1])), folder)
+    except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
+    setup_logging(Path(config["logs_dir"]))
     broker = ZerodhaBroker(env.api_key, env.access_token)
     plant = Plant(config, folder, broker=broker)
     asyncio.run(plant.serve())

@@ -6,10 +6,6 @@ KEYS = (
     "BROKER_NAME",
     "BROKER_API_KEY",
     "BROKER_API_SECRET",
-    "RUN_MODE",
-    "TICKS",
-    "TICKS_SEED",
-    "RECORD",
 )
 
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from websockets.asyncio.client import connect
@@ -18,11 +19,20 @@ def make_config(run_mode: str = "HISTORICAL", values: dict[str, str] | None = No
         "exchange": "NSE",
         "start": "20240101",
         "data_stream_frequency": 0,
+        "run_mode": run_mode,
     }
+    extra = values or {}
+    if "TICKS" in extra:
+        base["ticks"] = extra["TICKS"]
+    if "TICKS_SEED" in extra:
+        base["ticks_seed"] = extra["TICKS_SEED"]
+    if "RECORD" in extra:
+        base["record"] = extra["RECORD"]
     base.update(document)
-    env = {"RUN_MODE": run_mode}
-    env.update(values or {})
-    return resolve(base, env)
+    config = resolve(base, Path("."))
+    config.pop("logs_dir", None)
+    config.pop("records_dir", None)
+    return config
 
 
 def bar(day: int, instrument: str = "RELIANCE", hour: int = 10, minute: int = 0, close: str = "104.00") -> dict[str, str]:

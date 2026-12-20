@@ -24,8 +24,8 @@ class _LineFormatter(logging.Formatter):
         return line
 
 
-def setup_logging(folder: Path) -> logging.Logger:
-    log_dir = Path(folder) / "logs"
+def setup_logging(log_dir: Path) -> logging.Logger:
+    log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("tpNseEquity")
     for handler in list(logger.handlers):

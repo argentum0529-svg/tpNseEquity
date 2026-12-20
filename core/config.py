@@ -13,37 +13,30 @@ REPLAY = "HISTORICAL_AND_REPLAY"
 RUN_MODES = (HISTORICAL, LIVE, REPLAY)
 SHUFFLE_OHLC = "SHUFFLE_OHLC"
 TICK_STYLES = (SHUFFLE_OHLC,)
-_LEGACY_MODES = {"historical": HISTORICAL, "live": LIVE}
 _TRUE = ("1", "true", "yes", "on")
 _FALSE = ("", "0", "false", "no", "off")
 _STREAM_KEYS = ("mode", "frequency", "exchange", "start", "end")
 
 
-def load(folder: Path, page: Path | None = None) -> dict[str, Any]:
-    with (Path(folder) / "default.yaml").open(encoding="utf-8") as handle:
-        document: dict[str, Any] = yaml.safe_load(handle) or {}
-    if page is None:
-        return document
-    with Path(page).open(encoding="utf-8") as handle:
-        submitted = yaml.safe_load(handle) or {}
-    tape = submitted.get("tape") if isinstance(submitted, dict) else None
-    if isinstance(tape, dict):
-        if tape.get("host"):
-            document["host"] = tape["host"]
-            document["ip"] = tape["host"]
-        if tape.get("port") is not None:
-            document["port"] = int(tape["port"])
+def load(path: Path) -> dict[str, Any]:
+    """Read one instance YAML. The file is the whole plant config."""
+    with Path(path).open(encoding="utf-8") as handle:
+        document = yaml.safe_load(handle) or {}
+    if not isinstance(document, dict):
+        raise ValueError("config must be a mapping")
     return document
 
 
-def resolve(document: Mapping[str, Any], values: Mapping[str, str]) -> dict[str, Any]:
-    """Apply RUN_MODE / TICKS / TICKS_SEED / RECORD over the yaml and validate the result."""
+def resolve(document: Mapping[str, Any], folder: Path) -> dict[str, Any]:
+    """Validate the instance YAML and resolve logs_dir and records_dir against the module."""
     config: dict[str, Any] = dict(document)
-    config["run_mode"] = _run_mode(document, values)
+    config["run_mode"] = _run_mode(document)
     config["mode"] = "live" if config["run_mode"] == LIVE else "historical"
-    config["ticks"] = _ticks(values, config["run_mode"])
-    config["seed"] = _seed(values)
-    config["record"] = _record(document, values)
+    config["ticks"] = _ticks(document, config["run_mode"])
+    config["seed"] = _seed(document)
+    config["record"] = _record(document)
+    config["logs_dir"] = str(_dir(folder, document.get("logs_dir"), "logs"))
+    config["records_dir"] = str(_dir(folder, document.get("records_dir"), "records"))
     config["instruments"] = [str(name).strip() for name in config.get("instruments") or []]
     if not config["instruments"]:
         raise ValueError("instruments must not be empty")
@@ -56,54 +49,64 @@ def resolve(document: Mapping[str, Any], values: Mapping[str, str]) -> dict[str,
     else:
         config.pop("end", None)
     if config["record"] and config["run_mode"] != LIVE and frequency.interval == "day":
-        raise ValueError("RECORD is not allowed with frequency day; use 1 minute, 5 minute, 15 minutes or dynamic")
+        raise ValueError("record is not allowed with frequency day; use 1 minute, 5 minute, 15 minutes or dynamic")
     return config
 
 
-def _run_mode(document: Mapping[str, Any], values: Mapping[str, str]) -> str:
-    raw = values.get("RUN_MODE", "").strip().upper()
-    if raw:
-        if raw not in RUN_MODES:
-            raise ValueError(f"RUN_MODE must be one of {', '.join(RUN_MODES)}")
-        return raw
-    legacy = str(document.get("mode", "")).strip().lower()
-    if legacy in _LEGACY_MODES:
-        logging.getLogger("tpNseEquity").warning("RUN_MODE is not set; using deprecated yaml mode %s", legacy)
-        return _LEGACY_MODES[legacy]
-    raise ValueError(f"RUN_MODE must be set to one of {', '.join(RUN_MODES)}")
+def _run_mode(document: Mapping[str, Any]) -> str:
+    raw = str(document.get("run_mode", "")).strip().upper()
+    if raw not in RUN_MODES:
+        raise ValueError(f"run_mode must be one of {', '.join(RUN_MODES)}")
+    return raw
 
 
-def _ticks(values: Mapping[str, str], run_mode: str) -> str | None:
-    raw = values.get("TICKS", "").strip().upper()
+def _ticks(document: Mapping[str, Any], run_mode: str) -> str | None:
+    raw = str(document.get("ticks") or "").strip().upper()
     if not raw:
         return None
     if raw not in TICK_STYLES:
-        raise ValueError(f"TICKS must be one of {', '.join(TICK_STYLES)}")
+        raise ValueError(f"ticks must be one of {', '.join(TICK_STYLES)}")
     if run_mode == LIVE:
-        logging.getLogger("tpNseEquity").warning("TICKS=%s is ignored in LIVE mode", raw)
+        logging.getLogger("tpNseEquity").warning("ticks=%s is ignored in LIVE mode", raw)
         return None
     return raw
 
 
-def _seed(values: Mapping[str, str]) -> int | None:
-    raw = values.get("TICKS_SEED", "").strip()
-    if not raw:
+def _seed(document: Mapping[str, Any]) -> int | None:
+    raw = document.get("ticks_seed")
+    if raw in (None, ""):
         return None
     try:
         return int(raw)
-    except ValueError as exc:
-        raise ValueError("TICKS_SEED must be an integer") from exc
+    except (TypeError, ValueError) as exc:
+        raise ValueError("ticks_seed must be an integer") from exc
 
 
-def _record(document: Mapping[str, Any], values: Mapping[str, str]) -> bool:
-    if "RECORD" in values:
-        raw = values["RECORD"].strip().lower()
-        if raw in _TRUE:
-            return True
-        if raw in _FALSE:
-            return False
-        raise ValueError("RECORD must be 1/true or 0/false")
-    return bool(document.get("recorder"))
+def _record(document: Mapping[str, Any]) -> bool:
+    if "record" in document:
+        return _flag(document.get("record"), "record")
+    if "recorder" in document:
+        return _flag(document.get("recorder"), "recorder")
+    return False
+
+
+def _flag(value: object, name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    raw = str(value if value is not None else "").strip().lower()
+    if raw in _TRUE:
+        return True
+    if raw in _FALSE:
+        return False
+    raise ValueError(f"{name} must be 1/true or 0/false")
+
+
+def _dir(folder: Path, value: object, default: str) -> Path:
+    raw = str(value).strip() if value not in (None, "") else default
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path(folder) / path
+    return path.resolve()
 
 
 def for_subscriber(config: Mapping[str, Any], incoming: Mapping[str, Any]) -> list[str] | None:

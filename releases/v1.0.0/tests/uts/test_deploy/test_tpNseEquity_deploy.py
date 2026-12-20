@@ -62,6 +62,7 @@ class TestSyncFiles(unittest.TestCase):
             (source / ".env").write_text("SECRET=1\n", encoding="utf-8")
             (source / ".env.example").write_text("BROKER_NAME=zerodha\n", encoding="utf-8")
             (source / "main.py").write_text("", encoding="utf-8")
+            (source / "execute").write_text("#!/bin/sh\n", encoding="utf-8")
             base = Path(raw) / "host"
             deploy.ensure_directories("mac", "me", str(base))
             deploy.sync_files("mac", "me", str(base), source)
