@@ -1,8 +1,14 @@
 # tpNseEquity
 
+Agents: start at [AGENTS.md](AGENTS.md), then open only the matching file under [agents/](agents/).
+
 NSE equity tickerplant. A websocket server that runs one stream, chosen at start, and sends it to every subscriber. It is a dev2deploy `process`: cron jobs bounce and kill it, and it runs from a shared `.venv` that sits next to the module directory.
 
 ## Releases
+
+### v1.4.0
+
+Agent notes live in `AGENTS.md` and `agents/`. Runtime is unchanged. Full note: [releases/v1.4.0/Release_Notes.md](releases/v1.4.0/Release_Notes.md).
 
 ### v1.3.0
 
@@ -83,4 +89,5 @@ python releases/v1.0.0/tests/start_test.py
 python releases/v1.1.0/tests/start_test.py
 python releases/v1.2.0/tests/start_test.py
 python releases/v1.3.0/tests/start_test.py
+python releases/v1.4.0/tests/start_test.py
 ```
